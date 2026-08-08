@@ -35,6 +35,7 @@ from typing import Any, Optional
 import yaml
 
 from audit_schema import ActionType, AuditEntry, Decision, MarketContext, RiskState
+from authority_calibrator import AuthorityCalibrator, CalibrationResult
 
 # ---------------------------------------------------------------
 # Esta es la UNICA superficie que las condiciones del YAML pueden
@@ -75,7 +76,14 @@ class PolicyEngineError(Exception):
 
 
 class PolicyEngine:
-    def __init__(self, config_path: str):
+    def __init__(self, config_path: str, authority_calibrator: Optional[AuthorityCalibrator] = None):
+        """
+        authority_calibrator: opcional. Si se pasa, evaluate() lo usa
+        para calcular calibrated_authority/authority_is_calibrated y
+        los agrega al contexto que las condiciones del YAML pueden leer
+        -- ver authority_calibrator.py para la logica de calibracion
+        (generalizacion de Cerebro._riesgo_kelly()).
+        """
         with open(config_path, "r", encoding="utf-8") as f:
             self.config = yaml.safe_load(f)
 
@@ -90,6 +98,7 @@ class PolicyEngine:
 
         self.rules_ns = SimpleNamespace(**self.config["rules"])
         self.account_id_default = self.config.get("account_id", "unknown")
+        self.authority_calibrator = authority_calibrator
 
     # -----------------------------------------------------------
     def _safe_eval(self, condition: Optional[str], context: dict[str, Any]) -> bool:
@@ -129,11 +138,19 @@ class PolicyEngine:
         risk_state: RiskState,
         agent_id: str,
         account_id: Optional[str] = None,
+        outcome_history: Optional[list] = None,
     ) -> AuditEntry:
         """
         Punto de entrada unico del motor. SIEMPRE devuelve un AuditEntry
         completo -- nunca lanza una excepcion hacia el llamador. Cualquier
         fallo interno se traduce en decision=BLOCKED (fail-closed).
+
+        outcome_history: opcional. Historial de resultados pasados del
+        agente (mismo formato que self.e.trades en KMT: valor > 0 =
+        exito, <= 0 = fallo). Si se pasa Y hay un authority_calibrator
+        configurado, se calcula calibrated_authority/authority_is_calibrated
+        y quedan disponibles en el contexto para cualquier condicion del
+        YAML, ademas de guardarse en el AuditEntry para auditoria.
         """
         entry_id = str(uuid.uuid4())
         account_id = account_id or self.account_id_default
@@ -141,20 +158,12 @@ class PolicyEngine:
             action_type.value if isinstance(action_type, ActionType) else str(action_type)
         )
 
-        context = {
-            "action": action_value,
-            "params": proposed_params,
-            "current_time": market_context.timestamp.time(),
-            "daily_pnl": risk_state.daily_pnl,
-            "weekly_pnl": risk_state.weekly_pnl,
-            "open_contracts": risk_state.open_contracts,
-            "account_equity": risk_state.account_equity,
-            "atr": market_context.atr,
-            "price": market_context.price,
-            "minutes_to_next_news_event": market_context.minutes_to_next_news_event,
-        }
-
-        def _entry(decision: Decision, rule_triggered: Optional[str], reason: str) -> AuditEntry:
+        def _entry(
+            decision: Decision,
+            rule_triggered: Optional[str],
+            reason: str,
+            calibration: Optional[CalibrationResult] = None,
+        ) -> AuditEntry:
             return AuditEntry(
                 entry_id=entry_id,
                 agent_id=agent_id,
@@ -166,9 +175,40 @@ class PolicyEngine:
                 decision=decision,
                 rule_triggered=rule_triggered,
                 reason=reason,
+                calibration_detail=calibration,
             )
 
         try:
+            # CRITICO: la calibracion se calcula AQUI DENTRO del try, no
+            # antes. Si authority_calibrator.calibrate() lanza cualquier
+            # excepcion (bug interno, outcome_history corrupto), cae en
+            # el except generico de abajo y BLOQUEA la accion -- nunca
+            # se propaga hacia el llamador. Esto preserva la garantia de
+            # "evaluate() nunca lanza" tambien para la calibracion, no
+            # solo para las reglas del YAML.
+            calibration: Optional[CalibrationResult] = None
+            if self.authority_calibrator is not None and outcome_history is not None:
+                calibration = self.authority_calibrator.calibrate(outcome_history)
+
+            context = {
+                "action": action_value,
+                "params": proposed_params,
+                "current_time": market_context.timestamp.time(),
+                "daily_pnl": risk_state.daily_pnl,
+                "weekly_pnl": risk_state.weekly_pnl,
+                "open_contracts": risk_state.open_contracts,
+                "account_equity": risk_state.account_equity,
+                "atr": market_context.atr,
+                "price": market_context.price,
+                "minutes_to_next_news_event": market_context.minutes_to_next_news_event,
+                # NUEVO: disponibles para cualquier condicion del YAML,
+                # igual que los campos de arriba. None/False si no hay
+                # calibrador o historial -- las condiciones que los usan
+                # deben chequear authority_is_calibrated antes.
+                "calibrated_authority": calibration.calibrated_authority if calibration else None,
+                "authority_is_calibrated": calibration.is_calibrated if calibration else False,
+            }
+
             # Tier 1: BLOCK -- se revisa primero. Si cualquier regla de
             # bloqueo aplica, la accion se detiene ahi.
             for rule in self._rules_for("block", action_value):
@@ -177,6 +217,7 @@ class PolicyEngine:
                         Decision.BLOCKED,
                         rule.get("condition"),
                         rule.get("reason", "Bloqueado por politica de riesgo"),
+                        calibration,
                     )
 
             # Tier 2: LOG -- se permite, pero queda marcado para revision.
@@ -186,6 +227,7 @@ class PolicyEngine:
                         Decision.LOGGED,
                         rule.get("condition"),
                         rule.get("reason", "Registrado para revision"),
+                        calibration,
                     )
 
             # Tier 3: AUTO -- ninguna regla de block ni log aplico.
@@ -193,6 +235,7 @@ class PolicyEngine:
                 Decision.APPROVED,
                 None,
                 "Ninguna politica de bloqueo o log aplico -- autorizado",
+                calibration,
             )
 
         except PolicyEngineError as exc:
@@ -204,7 +247,9 @@ class PolicyEngine:
                 f"Motor de politicas fallo -- bloqueado por seguridad: {exc}",
             )
         except Exception as exc:
-            # Cualquier otro fallo inesperado tambien es fail-closed.
+            # Cualquier otro fallo inesperado tambien es fail-closed --
+            # esto AHORA TAMBIEN cubre un fallo dentro de
+            # authority_calibrator.calibrate(), no solo las reglas.
             return _entry(
                 Decision.BLOCKED,
                 None,
