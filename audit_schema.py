@@ -78,3 +78,12 @@ class AuditEntry:
     reason: Optional[str] = None
     outcome_pnl: Optional[float] = None
     outcome_recorded_at: Optional[datetime] = None
+    # NUEVO (authority_calibrator): detalle de la calibracion de
+    # autoridad usada en esta decision, si el PolicyEngine tenia un
+    # AuthorityCalibrator configurado y se le paso outcome_history.
+    # None si no aplica (motor sin calibrador, o sin historial aun).
+    # Tipo real: Optional["CalibrationResult"] -- se evita el import
+    # directo aqui para no crear dependencia circular entre
+    # audit_schema.py y authority_calibrator.py; policy_engine.py hace
+    # el import real y pasa el objeto.
+    calibration_detail: Optional[object] = None
