@@ -73,6 +73,22 @@ block:
     condition: "minutes_to_next_news_event is not None and minutes_to_next_news_event < rules.news_blackout_minutes"
     reason: "Dentro de la ventana de blackout por noticia de alto impacto"
 
+  # NUEVA (authority_calibrator.py): bloquea si la orden pide mas
+  # autoridad de la que el track record RECIENTE del motor sostiene.
+  # authority_is_calibrated es False mientras no haya muestra suficiente
+  # (menos de kelly_min_trades resultados) -- en ese caso el "and" hace
+  # cortocircuito y esta regla no aplica, para no bloquear a un motor
+  # nuevo desde el dia uno solo por falta de historial.
+  #
+  # MODO INICIAL EN VIVO: esta regla entra activa como BLOCK desde el
+  # primer despliegue -- si se prefiere observar antes de bloquear,
+  # mover temporalmente a la seccion "log" de abajo y subirla a "block"
+  # tras confirmar que calibrated_authority se calcula con la escala
+  # esperada contra datos reales de C1.
+  - action: open_position
+    condition: "authority_is_calibrated and params.get('contracts', 0) * 400 > calibrated_authority * 1.5"
+    reason: "Contratos solicitados exceden 1.5x la autoridad calibrada por track record reciente"
+
 # Tier 2 -- LOG: la accion se permite, pero queda marcada para revision.
 log:
   - action: open_position
@@ -91,11 +107,13 @@ log:
     condition: "true"
     reason: "Cierre de posicion -- registrado para auditoria"
 
-# PENDIENTE, no implementado aqui: un limite sobre la fraccion de Kelly
-# solicitada. El motor real no expone la fraccion de Kelly cruda como
-# un valor 0.0-1.0 comparable a un cap -- _riesgo_kelly() calcula
-# directo un monto en dolares y lo topa via kelly_techo_riesgo_pct
-# (2% del capital), un mecanismo distinto. Para habilitar esta regla
-# de verdad, _riesgo_kelly() tendria que exponer la fraccion cruda
-# antes de aplicar el techo, y pasarla en proposed_params. No se agrega
-# una regla que nunca puede dispararse solo para "verse completo".
+# RESUELTO (era la nota PENDIENTE anterior): la regla de
+# calibrated_authority arriba SI se dispara de verdad, porque ya no
+# depende de que _riesgo_kelly() exponga su fraccion cruda -- en vez
+# de eso, authority_calibrator.py REPLICA la misma formula (half-Kelly
+# con piso y techo) de forma standalone, alimentada por outcome_history
+# (equivalente a self.e.trades), y PolicyEngine.evaluate() la calcula
+# el mismo internamente. account_id de este YAML debe coincidir con el
+# authority_calibrator configurado en el motor que lo use -- ver
+# authority_calibrator.py e integration_example.py para el detalle
+# exacto de conexion con Ejecutor.entrar().
