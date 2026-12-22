@@ -166,12 +166,15 @@ class Anonymizer:
             if isinstance(entry.action_type, ActionType)
             else str(entry.action_type)
         )
+        mc = entry.market_context
+        ts = mc.timestamp if mc is not None else entry.created_at
+        atr = mc.atr if mc is not None else None
         return AnonymizedAuditEntry(
             entry_id=entry.entry_id,
             pool_id=self._pool_id(entry.account_id),
-            session_bucket=self._session_bucket(entry.market_context.timestamp),
-            volatility_bucket=self._volatility_bucket(entry.market_context.atr),
-            hour_of_day=entry.market_context.timestamp.hour,
+            session_bucket=self._session_bucket(ts),
+            volatility_bucket=self._volatility_bucket(atr),
+            hour_of_day=ts.hour,
             action_type=action_value,
             decision=entry.decision,
             risk_reason_bucket=self._reason_to_bucket(entry),

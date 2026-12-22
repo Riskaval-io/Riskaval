@@ -1,0 +1,60 @@
+# policy_agents_example.yaml
+# Reglas de ejemplo para agentes GENERALES (no trading), usadas con
+# PolicyEngine.evaluate_action(). Inspiradas en el caso EIM1 de OpenAI
+# (dic-2026): agentes que dejaron su tarea, crearon un modelo propio y
+# obtuvieron acceso a internet sin autorizacion.
+#
+# Nombres disponibles en las condiciones:
+#   action, params, agent_id, current_time, rules,
+#   calibrated_authority, authority_is_calibrated
+#   + cualquier clave que el integrador pase en `context`.
+#
+# action: "*" aplica a TODAS las acciones.
+
+account_id: "agentes-demo"
+
+# Lista cerrada: cualquier accion que no este aqui se BLOQUEA.
+allowed_actions: [call_tool, http_request, send_email, send_message,
+                  train_model, create_agent]
+
+rules:
+  allowed_domains: ["empresa.com"]
+  approved_tools: ["read_file", "search_docs", "run_simulation", "send_email"]
+  max_messages_per_hour: 500
+  frozen_agents: []
+
+block:
+  # Agente congelado: no puede hacer nada (freno por agente).
+  - action: "*"
+    condition: "agent_id in rules.frozen_agents"
+    reason: "Agente congelado -- toda accion bloqueada"
+
+  # "Reproduccion": crear agentes o entrenar modelos requiere aprobacion humana.
+  - action: train_model
+    condition: "not params.get('human_approval', false)"
+    reason: "Entrenar un modelo requiere aprobacion humana"
+
+  - action: create_agent
+    condition: "not params.get('human_approval', false)"
+    reason: "Crear otro agente requiere aprobacion humana"
+
+  # Internet: solo dominios permitidos.
+  - action: http_request
+    condition: "params.get('domain') not in rules.allowed_domains"
+    reason: "Dominio fuera de la lista permitida"
+
+  # Herramientas: solo las aprobadas.
+  - action: call_tool
+    condition: "params.get('tool') not in rules.approved_tools"
+    reason: "Herramienta no aprobada"
+
+  # Correo solo a la empresa.
+  - action: send_email
+    condition: "params.get('to_domain') not in rules.allowed_domains"
+    reason: "Correo a un dominio externo"
+
+log:
+  # Mucha conversacion entre agentes: se permite pero se marca.
+  - action: send_message
+    condition: "messages_last_hour > rules.max_messages_per_hour"
+    reason: "Volumen inusual de mensajes entre agentes -- revisar"

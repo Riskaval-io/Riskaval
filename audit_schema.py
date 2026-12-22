@@ -22,8 +22,8 @@ RECONSTRUIDO a partir de fragmentos recuperados de la sesion original
 (chat "MNQ", 2026-07-09) -- estos dataclasses coinciden con el diseño
 verificado en esa sesion.
 """
-from dataclasses import dataclass
-from datetime import datetime
+from dataclasses import dataclass, field
+from datetime import datetime, timezone
 from enum import Enum
 from typing import Optional
 
@@ -71,8 +71,9 @@ class AuditEntry:
     account_id: str
     action_type: ActionType
     proposed_params: dict
-    market_context: MarketContext
-    risk_state: RiskState
+    # None en acciones generales de agentes (evaluate_action); presentes en trading.
+    market_context: Optional[MarketContext]
+    risk_state: Optional[RiskState]
     decision: Decision
     rule_triggered: Optional[str] = None
     reason: Optional[str] = None
@@ -87,3 +88,7 @@ class AuditEntry:
     # audit_schema.py y authority_calibrator.py; policy_engine.py hace
     # el import real y pasa el objeto.
     calibration_detail: Optional[object] = None
+    # NUEVO (fase 0, generalizacion): momento de la decision y contexto
+    # libre usado por acciones generales de agentes (no trading).
+    created_at: datetime = field(default_factory=lambda: datetime.now(timezone.utc))
+    context: Optional[dict] = None
