@@ -219,5 +219,32 @@ class TestIssuerRefusesGarbage(unittest.TestCase):
                     issue_permit(s, "agente-1", now=T0, **kw)
 
 
+class TestSignatureFirst(unittest.TestCase):
+    """La firma se comprueba antes de interpretar el contenido del permiso."""
+
+    def test_forged_absurd_permit_fails_at_signature(self):
+        _, reg, tok = setup()
+        forged = tamper(tok, expires_at=T0 + 10 ** 9)
+        with self.assertRaises(PermitError) as cm:
+            verify_permit(forged, reg, "agente-1", now=T0 + 10)
+        self.assertIn("Firma", str(cm.exception))
+
+    def test_genuinely_signed_but_too_long_is_still_refused(self):
+        from aval_crypto import DOMAIN_PERMIT
+        signer, reg, tok = setup()
+        doc = json.loads(tok)
+        doc["payload"]["expires_at"] = T0 + 10 ** 9
+        doc["sig"] = signer.sign(DOMAIN_PERMIT, canonical_json(doc["payload"]))
+        with self.assertRaises(PermitError) as cm:
+            verify_permit(json.dumps(doc), reg, "agente-1", now=T0 + 10)
+        self.assertNotIn("Firma", str(cm.exception))
+
+    def test_missing_or_weird_issuer(self):
+        _, reg, tok = setup()
+        for bad in (None, 5, "", ["x"]):
+            with self.assertRaises(PermitError):
+                verify_permit(tamper(tok, issuer=bad), reg, "agente-1", now=T0 + 10)
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -164,15 +164,19 @@ def verify_permit(
     if not isinstance(payload, dict) or not isinstance(sig, str):
         raise PermitError("Estructura de permiso invalida")
 
-    # 1) forma del contenido (antes de tocar claves)
-    _validate_payload(payload, max_validity_s=registry.max_validity_s)
-
-    # 2) firma con la clave del emisor declarado
-    pk = registry.key_for(payload["issuer"])
+    # 1) firma PRIMERO: nada de lo que dice el permiso se interpreta hasta
+    #    saber que lo firmo un emisor de confianza.
+    issuer = payload.get("issuer")
+    if not isinstance(issuer, str) or not issuer:
+        raise PermitError("Estructura de permiso invalida")
+    pk = registry.key_for(issuer)
     try:
         verify(pk, DOMAIN_PERMIT, canonical_json(payload), sig)
     except CryptoError as exc:
         raise PermitError(f"Firma rechazada: {exc}") from exc
+
+    # 2) forma del contenido (ya firmado)
+    _validate_payload(payload, max_validity_s=registry.max_validity_s)
 
     # 3) estado y tiempo
     if registry.is_permit_revoked(payload["permit_id"]):
