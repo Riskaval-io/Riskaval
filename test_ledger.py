@@ -151,5 +151,16 @@ class TestConcurrency(unittest.TestCase):
         self.assertEqual(Ledger(db).usage(p.permit_id)["spend_usd"], 50)
 
 
+class TestLedgerIdentity(unittest.TestCase):
+    def test_id_is_stable_and_unique(self):
+        import os, tempfile
+        d = tempfile.mkdtemp()
+        a = Ledger(os.path.join(d, "a.db"))
+        self.assertEqual(Ledger(os.path.join(d, "a.db")).ledger_id, a.ledger_id)  # reinicio: mismo libro
+        self.assertNotEqual(Ledger(os.path.join(d, "b.db")).ledger_id, a.ledger_id)  # otro libro: otro id
+        os.remove(os.path.join(d, "a.db"))
+        self.assertNotEqual(Ledger(os.path.join(d, "a.db")).ledger_id, a.ledger_id)  # disco borrado: otro id
+
+
 if __name__ == "__main__":
     unittest.main()

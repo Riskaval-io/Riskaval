@@ -73,6 +73,7 @@ class Ledger:
                 used      INTEGER NOT NULL CHECK (used >= 0),
                 PRIMARY KEY (permit_id, metric)
             );
+            CREATE TABLE IF NOT EXISTS meta (k TEXT PRIMARY KEY, v TEXT NOT NULL);
             CREATE TABLE IF NOT EXISTS reservations (
                 reservation_id TEXT PRIMARY KEY,
                 request_id     TEXT NOT NULL UNIQUE,
@@ -82,6 +83,12 @@ class Ledger:
             );
             """
         )
+
+        # Identidad de ESTE libro de topes. Si el archivo se pierde (redeploy
+        # sin disco) o hay otra copia del servidor, el id cambia: los permisos
+        # atados al libro anterior dejan de valer, en vez de empezar de cero.
+        con.execute("INSERT OR IGNORE INTO meta(k, v) VALUES ('ledger_id', ?)", (str(uuid.uuid4()),))
+        self.ledger_id = con.execute("SELECT v FROM meta WHERE k='ledger_id'").fetchone()[0]
 
     def _con(self) -> sqlite3.Connection:
         con = getattr(self._local, "con", None)
