@@ -2,6 +2,33 @@
 
 All notable changes to this project are documented here.
 
+## [0.3.0] - 2026-12-22
+
+Phase 1, days 1, 2 and 5 (caps brought forward).
+
+### Added
+- `aval_crypto.py`: Ed25519 signing with domain separation, canonical JSON,
+  strict JSON reader (rejects duplicate keys, NaN, oversized documents),
+  canonical base64url.
+- `permits.py`: signed per-agent permits (actions, scope, caps, validity).
+  Issuer registry with key revocation, permit revocation and agent freeze.
+  Maximum validity enforced by the verifier.
+- `audit_chain.py`: append-only, hash-chained, signed audit log. Detects
+  modified, deleted, reordered, duplicated or foreign entries; refuses to
+  append to a broken chain; signed checkpoints (optionally with a separate
+  key) detect truncation and full history rewrites. Safe across processes.
+- `ledger.py`: atomic cumulative caps per permit (spend, data, tokens,
+  actions) in integer micro-units, rounded up; all-or-nothing reservations,
+  single-use request ids, one-time refunds never above the reservation.
+- Tests: permit forgery suite and 5,000-case mutation fuzz, audit-chain
+  tampering suite, cap tests including 8 concurrent processes.
+
+### Known limits (next days)
+- Revocations and frozen agents live in memory; persistence comes with the
+  live brake (day 4).
+- Caps are per permit; a total per agent across permits is still pending.
+- Nothing forces an agent through permits yet; that is the gateway (day 3).
+
 ## [0.2.0] - 2026-12-21
 
 ### Security
