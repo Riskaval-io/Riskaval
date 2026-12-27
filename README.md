@@ -1,77 +1,103 @@
 # RiskAval
 
-Fail-closed risk infrastructure for autonomous systems.
+**A signed worst case for every AI agent — enforced before it acts.**
 
-Most governance platforms tell you what happened after the fact. RiskAval is built to stop the bad action before it happens at all.
+AI agents no longer just chat. They pay suppliers, issue refunds, send emails and touch production systems on their own. Most security tools watch what an agent did and shut it down afterward. RiskAval sets a hard, signed ceiling on what an agent *can* do, and enforces it even if the agent is hijacked by a prompt injection.
 
-It's not another monitoring or logging layer sitting on the side. Every action goes through the policy engine first. If it satisfies the rules, it proceeds. If it violates a policy, or the engine can't evaluate it with confidence, execution stops right there. No confidence, no green light.
+"This agent can spend at most $50, only with supplier.com, for one hour" is not a guideline. It is the limit.
 
 ## Why I built this
 
 I built RiskAval out of what I learned running an automated trading system on real capital.
 
-In quantitative trading, you don't get to manage risk after the trade executes. Every decision has to be evaluated before capital is on the line, because a single bad call produces a real loss immediately, not a lesson for next time. That reality is what makes preventive controls worth more than a dashboard that explains the damage afterward.
+In trading, you don't get to manage risk after the trade executes. Every decision has to be evaluated before capital is on the line, because a single bad call produces a real loss immediately, not a lesson for next time. That is why preventive controls are worth more than a dashboard that explains the damage afterward.
 
-The same logic applies once software starts acting on its own. Once a system can execute transactions, call external services, touch infrastructure, or make operational decisions without a human approving each step, it needs something evaluating the risk of that action before it happens, not a log entry after.
+The same logic applies once software starts acting on its own. When a system can execute transactions, call external services or make operational decisions without a human approving each step, it needs something that bounds the risk of each action *before* it happens, not a log entry after.
 
-RiskAval takes risk management ideas that already work in trading and applies them to autonomous execution.
+I don't think we need smarter agents. We need agents that know when to stop — and a guarantee that they will, even when they don't.
 
-Trust scoring for AI agents isn't a new idea. There's an IETF draft for it, and at least one live product doing agent credit scores. What's missing isn't the concept. It's calibration that comes from actually managing risk with real capital, not a heuristic someone wrote based on what sounded reasonable.
+## How it works
 
-There's a real gap between three things: agent identity (who is this), agent authorization (can it do this), and agent trust (should it, based on what it's actually done). Most of the industry is building the first two. Almost nobody is building the third with real financial stakes behind it. I don't think we need smarter agents. We need agents that know when to stop.
+1. **Signed permit.** The owner issues an Ed25519-signed permit: which actions the agent may take, its hard caps (money, actions, data, tokens), its scope (allowed payees, recipients, domains) and how long it is valid. Changing a single byte breaks the signature.
+2. **Atomic caps ledger.** Every action reserves against the cap *before* it executes, atomically, across threads and processes. Two parallel requests cannot both slip under the limit, and the same request ID can never be spent twice.
+3. **Tamper-evident audit log.** Every decision, approved or denied, is appended to a hash-chained, signed log. Deleting or editing a line is detected.
+4. **Fail-closed by default.** If something cannot be verified with confidence, the answer is no. Silence is not approval.
 
-What it actually does:
+## What's in this repository (open source, MIT)
 
-- Authority that adapts to track record. An agent's autonomy is based on how it's actually performed, not a fixed permission you set once and forget.
-- Circuit breakers on execution. When predefined risk limits get hit, operations halt automatically instead of just triggering an alert.
-- Fail-closed by default. If an action can't be validated with confidence, it's denied. Silence is not the same as approval.
-- Behavioral signature logging. Every execution gets fingerprinted so drift in behavior over time is something you can actually measure.
+| Module | What it does |
+| --- | --- |
+| `permits.py` | Issue and verify signed permits; signature is checked before any content is interpreted; key and permit revocation; agent freeze |
+| `ledger.py` | Atomic, process-safe caps ledger in exact integer micro-units, rounded up; single-use request IDs; permanent ledger identity |
+| `audit_chain.py` | Hash-chained, signed append-only log with signed checkpoints |
+| `aval_crypto.py` | Ed25519 with domain separation, canonical JSON, strict JSON parsing |
+| `policy_engine.py` + `safe_expr.py` | YAML rules (approve / log / block) evaluated by a whitelist-only expression engine — no `eval` |
 
-## Where this stands right now
+105 automated tests, including signature-mutation fuzzing and parallel race tests against the caps.
 
-**Working:**
-- Policy engine, YAML-configured, three decision tiers (approve / log / block)
-- Behavioral signature logging
-- Automated diagnostic reporting
+## Quickstart
 
-**In progress:**
-- Wiring the policy engine into a live execution environment
-
-**Planned:**
-- A public, cross-system behavioral observatory
-- A pip-installable SDK
-
-Note: multi-hop agent delegation (Agent A authorizing Agent B) is an open problem industry-wide right now. This doesn't solve that yet, and neither does anything else.
-
-Right now the priority is getting the execution layer solid and predictable before I build anything else on top of it. I'm still tuning where the block threshold should sit, and I'll probably get that wrong once or twice before it's right.
-
-## Architecture
-
+```bash
+pip install git+https://github.com/Riskaval-io/Riskaval.git
 ```
-Client Request
-      │
-      ▼
-Policy Engine
-      │
-      ▼
-Risk Evaluation
-      │
-      ▼
-Decision Layer
-      │
-   ┌──┼──────────┐
-   ▼  ▼          ▼
-Approve  Log        Block
-→Execute →Execute  →Reject
-         & Record
-      │
-      ▼
-Behavioral Logger
-      │
-      ▼
-Diagnostics & Reporting
+
+```python
+from aval_crypto import Signer
+from audit_chain import AuditChain, verify_chain
+from ledger import Ledger, LedgerError
+from permits import KeyRegistry, issue_permit, verify_permit
+
+owner = Signer()                      # the human/company that grants authority
+registry = KeyRegistry()
+registry.trust(owner.kid, owner.public_key)
+ledger = Ledger("caps.db")
+
+# 1. A signed permit: what the agent may do, with hard caps
+permit = issue_permit(owner, "buyer-agent", ["pay"],
+                      caps={"spend_usd": 50, "actions": 20},
+                      scope={"payees": ["supplier.com"], "ledger": [ledger.ledger_id]},
+                      valid_for_s=3600)
+
+# 2. Verify before acting (signature first, then contents)
+p = verify_permit(permit, registry, "buyer-agent", action="pay")
+
+# 3. Reserve against the cap atomically, before the money moves
+ledger.reserve(p, {"spend_usd": 30}, request_id="order-1")      # ok
+try:
+    ledger.reserve(p, {"spend_usd": 30}, request_id="order-2")  # would exceed $50
+except LedgerError as e:
+    print("blocked:", e)
+
+# 4. Tamper-evident audit log
+signer = Signer()
+log = AuditChain("audit.jsonl", signer)
+log.append({"agent": "buyer-agent", "action": "pay", "usd": 30})
+verify_chain("audit.jsonl", {signer.kid: signer.public_key})
 ```
+
+## RiskAval Pro
+
+The open core gives you the building blocks. RiskAval Pro (commercial) turns them into a guarantee:
+
+- **Enforcement gateway.** The agent never holds the real credentials (card, email account, API keys); the gateway does. If an action is outside the permit it does not happen — and if the gateway is down, nothing happens at all.
+- **Live brake.** Freeze one agent or everything instantly. Releasing requires two people.
+- **Worst-case receipt.** Before an agent is released, a signed, plain-language statement of the most it can ever do. Readable by a CFO or an insurer, verifiable by anyone.
+- **Data-flow control.** Sensitive data an agent reads cannot leave through email or the web without two-person approval, even when encoded or disguised.
+- **Self-protection and anti-rollback.** Signed admin orders, probing detection, and an external anchor that detects a restored, copied or edited ledger.
+- **Connectors** for Claude, OpenAI and MCP.
+
+Interested in early access as a design partner? Open an issue or reach out at [@RiskAvaloficial](https://x.com/RiskAvaloficial).
+
+## How we test it
+
+We attack it. RiskAval has gone through four rounds of adversarial testing by different AI models, plus our own attempts to break the caps, including deployment and integration scenarios. Every hole found was closed and turned into a permanent regression test. We publish what breaks, not just what holds.
+
+## Status
+
+The core is working and heavily tested. It is **not yet in production with paying customers**. Next: live payment integration, a hosted version, an external human security review, and a public bounty.
+
+Known open problem: multi-hop delegation (agent A granting authority to agent B) is unsolved industry-wide, and we haven't solved it yet either.
 
 ## License
 
-MIT
+MIT for this repository. RiskAval Pro is proprietary.
