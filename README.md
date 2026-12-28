@@ -23,7 +23,7 @@ I don't think we need smarter agents. We need agents that know when to stop — 
 3. **Tamper-evident audit log.** Every decision, approved or denied, is appended to a hash-chained, signed log. Deleting or editing a line is detected.
 4. **Fail-closed by default.** If something cannot be verified with confidence, the answer is no. Silence is not approval.
 
-## What's in this repository (open source, MIT)
+## What's in this repository (open source, Apache 2.0)
 
 | Module | What it does |
 | --- | --- |
