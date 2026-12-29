@@ -34,7 +34,7 @@ I don't think we need smarter agents. We need agents that know when to stop — 
 | `policy_engine.py` + `safe_expr.py` | YAML rules (approve / log / block) evaluated by a whitelist-only expression engine — no `eval` |
 | `aval_mcp.py` | **Free guard for any MCP server**: allow/deny per tool, caps, blocked arguments, egress blocked after sensitive reads, signed audit log |
 
-152 automated tests, including signature-mutation fuzzing and parallel race tests against the caps.
+158 automated tests, including signature-mutation fuzzing and parallel race tests against the caps.
 
 ## Quickstart
 
@@ -113,7 +113,7 @@ tools:
 What it does:
 
 - **Allow / deny per tool.** Denied tools are also hidden from the agent's tool list.
-- **Hard caps** per call and per session on numeric arguments. A limited argument that is missing or not a clean number is refused.
+- **Hard caps** per call and per session on numeric arguments, and ranges (`min`/`max`) for things like a geofence box. A limited argument that is missing or not a clean number is refused.
 - **Blocked arguments** (`.env`, SSH keys, any pattern you add), checked in every string, nested values and keys included.
 - **Egress after sensitive reads.** Once a `sensitive` tool or a resource returns data, `egress` tools are blocked for the rest of the session.
 - **Signed audit log.** Every decision is appended to the hash-chained, Ed25519-signed log. Arguments are stored only as a SHA-256 hash.

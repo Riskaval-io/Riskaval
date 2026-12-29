@@ -7,7 +7,8 @@ All notable changes to this project are documented here.
 ### Added
 - `aval_mcp.py` / `aval-mcp`: free guard for any MCP server over stdio.
   Allow/deny per tool (default deny, denied tools hidden from `tools/list`),
-  per-call and per-session caps on numeric arguments, max calls per tool and
+  per-call and per-session caps on numeric arguments, min/max ranges
+  (negatives allowed, e.g. a geofence box), max calls per tool and
   per minute, blocked argument patterns, egress blocked after a sensitive
   read or a resource read, signed hash-chained audit log (arguments hashed
   only), `init` to draft a policy from the server's tool list, `verify` to

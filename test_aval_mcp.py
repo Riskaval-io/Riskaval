@@ -319,3 +319,21 @@ def test_e2e_reused_id_while_running_is_refused(tmp_path):
         assert not any("executed=['read_secret', 'send_email']" in t for t in texts)
     finally:
         sess.close()
+
+
+def test_ranges_allow_negatives_inside_a_box():
+    d = json.loads(json.dumps(BASE))
+    d["tools"]["goto"] = {"limits": {"lat": {"min": 40.70, "max": 40.72}, "lon": {"min": -74.02, "max": -74.00},
+                                     "alt": {"max": 120}}}
+    g = Guard(parse_policy(d))
+    assert g.check("goto", {"lat": 40.71, "lon": -74.01, "alt": 50})[0]
+    assert not g.check("goto", {"lat": 40.71, "lon": -74.05, "alt": 50})[0]   # fuera de la caja
+    assert not g.check("goto", {"lat": 40.71, "lon": -74.01, "alt": 150})[0]  # sobre el techo
+    assert not g.check("goto", {"lat": 40.71, "lon": -74.01, "alt": -5})[0]   # sin min: negativo no
+    assert not g.check("goto", {"lat": 40.71, "alt": 50})[0]                  # falta lon
+
+
+@pytest.mark.parametrize("lim", [{"min": 5, "max": 1}, {"min": -1, "total": 10}, {"min": "a"}])
+def test_bad_ranges(lim):
+    with pytest.raises(PolicyError):
+        parse_policy({"tools": {"x": {"limits": {"v": lim}}}})

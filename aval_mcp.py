@@ -64,6 +64,7 @@ class PolicyError(Exception):
 class Limit:
     max: float | None = None      # tope por llamada
     total: float | None = None    # tope acumulado por sesion
+    min: float | None = None      # piso por llamada; con min se aceptan negativos (coordenadas)
 
 
 @dataclass
@@ -93,9 +94,9 @@ class Policy:
         return r
 
 
-def _num(v, where):
-    if isinstance(v, bool) or not isinstance(v, (int, float)) or not math.isfinite(v) or v < 0:
-        raise PolicyError(f"{where}: must be a non-negative number")
+def _num(v, where, signed=False):
+    if isinstance(v, bool) or not isinstance(v, (int, float)) or not math.isfinite(v) or (v < 0 and not signed):
+        raise PolicyError(f"{where}: must be a {'' if signed else 'non-negative '}number")
     return float(v)
 
 
@@ -184,11 +185,17 @@ def parse_policy(doc) -> Policy:
         if not isinstance(limits, dict):
             raise PolicyError(f"{where}.limits must be a mapping")
         for arg, lim in limits.items():
-            if not isinstance(lim, dict) or not lim or set(lim) - {"max", "total"}:
-                raise PolicyError(f"{where}.limits.{arg} needs max and/or total")
+            if not isinstance(lim, dict) or not lim or set(lim) - {"max", "total", "min"}:
+                raise PolicyError(f"{where}.limits.{arg} needs min, max and/or total")
+            signed = "min" in lim
+            if signed and "total" in lim:
+                raise PolicyError(f"{where}.limits.{arg}: total can't be combined with min")
             r.limits[arg] = Limit(
-                max=_num(lim["max"], f"{where}.limits.{arg}.max") if "max" in lim else None,
-                total=_num(lim["total"], f"{where}.limits.{arg}.total") if "total" in lim else None)
+                max=_num(lim["max"], f"{where}.limits.{arg}.max", signed) if "max" in lim else None,
+                total=_num(lim["total"], f"{where}.limits.{arg}.total") if "total" in lim else None,
+                min=_num(lim["min"], f"{where}.limits.{arg}.min", True) if signed else None)
+            if signed and r.limits[arg].max is not None and r.limits[arg].min > r.limits[arg].max:
+                raise PolicyError(f"{where}.limits.{arg}: min is above max")
         deny_args = spec.get("deny_args", {}) or {}
         if not isinstance(deny_args, dict):
             raise PolicyError(f"{where}.deny_args must be a mapping")
@@ -280,8 +287,10 @@ class Guard:
                         return False, f"argument '{arg}' is limited and is not a number"
                 if isinstance(v, bool) or not isinstance(v, (int, float)) or not math.isfinite(v):
                     return False, f"argument '{arg}' is limited and is missing or not a number"
-                if v < 0:
+                if lim.min is None and v < 0:
                     return False, f"argument '{arg}' can't be negative"
+                if lim.min is not None and v < lim.min:
+                    return False, f"'{arg}'={v:g} is below the per-call minimum {lim.min:g}"
                 if lim.max is not None and v > lim.max:
                     return False, f"'{arg}'={v:g} is above the per-call limit {lim.max:g}"
                 if lim.total is not None and self.totals[(name, arg)] + v > lim.total:
@@ -576,6 +585,7 @@ def write_init_policy(path: str, tools: list[dict]):
         "# tags: sensitive = returns private data; egress = can send data out.\n"
         "# After a `sensitive` tool returns data, `egress` tools are blocked for the session.\n"
         "# Add caps like:  limits: {amount: {max: 50, total: 200}}\n"
+        "# Ranges (negatives allowed): limits: {lat: {min: 40.70, max: 40.72}}\n"
         "# Block arguments: deny_args: {path: ['\\.env$', '\\.ssh/']}\n\n")
     body = {"version": 1, "default": "deny",
             "rules": {"block_egress_after_sensitive": True, "max_calls_per_minute": 60,
