@@ -13,7 +13,8 @@ All notable changes to this project are documented here.
   read or a resource read, signed hash-chained audit log (arguments hashed
   only), `init` to draft a policy from the server's tool list, `verify` to
   check the log. Fail-closed on bad policies, unparseable messages, batches
-  and reused in-flight request IDs.
+  and reused in-flight request IDs. Numeric strings in limited arguments must
+  be plain ASCII numbers. Example policy for mavlink-mcp (drones).
 
 ## [0.3.0] - 2026-12-22
 

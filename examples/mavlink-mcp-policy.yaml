@@ -1,0 +1,33 @@
+# Aval policy for mavlink-mcp (fake drone, home -35.363261, 149.165230)
+version: 1
+default: deny
+log: ~/.aval/drone-audit.jsonl
+key: ~/.aval/key.pem
+rules:
+  max_calls_per_minute: 120
+tools:
+  get_status: allow
+  check_armable: allow
+  describe_vehicle: allow
+  get_param: allow
+  capture_camera: allow
+  point_camera: allow
+  wait: allow
+  arm: allow
+  takeoff:      {limits: {altitude_m: {max: 30}}}
+  set_altitude: {limits: {altitude_m: {max: 30}}}
+  goto:
+    limits:
+      latitude:   {min: -35.3647, max: -35.3618}
+      longitude:  {min: 149.1637, max: 149.1667}
+      altitude_m: {max: 30}
+  move:  {limits: {distance_m: {max: 50, total: 300}}}
+  orbit: {limits: {radius_m: {max: 20}}}
+  set_mode: {deny_args: {mode: ['^AUTO$']}}   # no missions uploaded by someone else
+  # always allowed: they bring the drone down safely
+  land: allow
+  rtl: allow
+  emergency_stop: allow
+  # never from the agent
+  set_param: deny
+  disarm: deny

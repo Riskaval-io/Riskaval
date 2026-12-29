@@ -337,3 +337,12 @@ def test_ranges_allow_negatives_inside_a_box():
 def test_bad_ranges(lim):
     with pytest.raises(PolicyError):
         parse_policy({"tools": {"x": {"limits": {"v": lim}}}})
+
+
+@pytest.mark.parametrize("v", ["\uff11\uff10", "1_0", " 10", "1e1", "0x10", "10 ", "+5", "5."])
+def test_numeric_strings_must_be_plain_ascii(v):
+    assert not guard().check("pay", {"amount": v})[0]
+
+
+def test_plain_numeric_strings_still_work():
+    assert guard().check("pay", {"amount": "12.50"})[0]

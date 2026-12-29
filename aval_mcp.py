@@ -51,6 +51,7 @@ MAX_LINE = 4 * 1024 * 1024
 MAX_PATTERN = 200
 ACTIONS = {"allow", "deny"}
 TAGS = {"sensitive", "egress"}
+_PLAIN_NUMBER = re.compile(r"-?[0-9]+(\.[0-9]+)?")
 RESOURCE_READ = "\x00resources/read"   # no puede chocar con un nombre de herramienta real
 
 
@@ -281,10 +282,10 @@ class Guard:
             for arg, lim in r.limits.items():
                 v = args.get(arg)
                 if isinstance(v, str):
-                    try:
-                        v = float(v.strip())
-                    except ValueError:
-                        return False, f"argument '{arg}' is limited and is not a number"
+                    # solo numeros ASCII simples: el servidor no puede leer un valor distinto al revisado
+                    if not _PLAIN_NUMBER.fullmatch(v):
+                        return False, f"argument '{arg}' is limited and is not a plain number"
+                    v = float(v)
                 if isinstance(v, bool) or not isinstance(v, (int, float)) or not math.isfinite(v):
                     return False, f"argument '{arg}' is limited and is missing or not a number"
                 if lim.min is None and v < 0:

@@ -34,7 +34,7 @@ I don't think we need smarter agents. We need agents that know when to stop — 
 | `policy_engine.py` + `safe_expr.py` | YAML rules (approve / log / block) evaluated by a whitelist-only expression engine — no `eval` |
 | `aval_mcp.py` | **Free guard for any MCP server**: allow/deny per tool, caps, blocked arguments, egress blocked after sensitive reads, signed audit log |
 
-156 automated tests, including signature-mutation fuzzing and parallel race tests against the caps.
+165 automated tests, including signature-mutation fuzzing and parallel race tests against the caps.
 
 ## Quickstart
 
@@ -118,6 +118,8 @@ What it does:
 - **Egress after sensitive reads.** Once a `sensitive` tool or a resource returns data, `egress` tools are blocked for the rest of the session.
 - **Signed audit log.** Every decision is appended to the hash-chained, Ed25519-signed log. Arguments are stored only as a SHA-256 hash.
 - **Fail-closed.** A bad policy won't start. Unparseable messages and batches never reach the server. The server receives the call that was checked, re-serialized, never the raw line.
+
+Drones too: [`examples/mavlink-mcp-policy.yaml`](examples/mavlink-mcp-policy.yaml) puts a geofence box, an altitude ceiling, a distance budget and a "never" list (`set_param`, `disarm`) in front of [mavlink-mcp](https://pypi.org/project/mavlink-mcp/). Against its simulated drone, a normal flight passed and 20 out-of-policy commands were blocked.
 
 The free guard decides on tool names and arguments on your machine. RiskAval Pro adds what a local proxy can't give you: the agent never holds the real credentials, caps are signed and enforced on a server the agent can't touch, and data is tracked by what it contains, not just by which tool read it.
 
