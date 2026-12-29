@@ -34,7 +34,7 @@ I don't think we need smarter agents. We need agents that know when to stop — 
 | `policy_engine.py` + `safe_expr.py` | YAML rules (approve / log / block) evaluated by a whitelist-only expression engine — no `eval` |
 | `aval_mcp.py` | **Free guard for any MCP server**: allow/deny per tool, caps, blocked arguments, egress blocked after sensitive reads, signed audit log |
 
-158 automated tests, including signature-mutation fuzzing and parallel race tests against the caps.
+156 automated tests, including signature-mutation fuzzing and parallel race tests against the caps.
 
 ## Quickstart
 
