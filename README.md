@@ -32,8 +32,9 @@ I don't think we need smarter agents. We need agents that know when to stop — 
 | `audit_chain.py` | Hash-chained, signed append-only log with signed checkpoints |
 | `aval_crypto.py` | Ed25519 with domain separation, canonical JSON, strict JSON parsing |
 | `policy_engine.py` + `safe_expr.py` | YAML rules (approve / log / block) evaluated by a whitelist-only expression engine — no `eval` |
+| `aval_mcp.py` | **Free guard for any MCP server**: allow/deny per tool, caps, blocked arguments, egress blocked after sensitive reads, signed audit log |
 
-105 automated tests, including signature-mutation fuzzing and parallel race tests against the caps.
+152 automated tests, including signature-mutation fuzzing and parallel race tests against the caps.
 
 ## Quickstart
 
@@ -74,6 +75,51 @@ log = AuditChain("audit.jsonl", signer)
 log.append({"agent": "buyer-agent", "action": "pay", "usd": 30})
 verify_chain("audit.jsonl", {signer.kid: signer.public_key})
 ```
+
+## Guard any MCP server (free)
+
+`aval-mcp` sits between your MCP client (Claude Code, Claude Desktop, Cursor…) and any MCP server. Every tool call is checked against a local policy **before** it reaches the server. Nothing leaves your machine.
+
+```bash
+pip install -e .
+
+# 1. Generate a policy from the server's own tool list (review it!)
+aval-mcp init --policy aval-policy.yaml -- npx -y @modelcontextprotocol/server-filesystem ~/projects
+
+# 2. Plug it into Claude Code
+claude mcp add files -- aval-mcp run --policy aval-policy.yaml -- npx -y @modelcontextprotocol/server-filesystem ~/projects
+
+# 3. Check that nobody edited the log
+aval-mcp verify --policy aval-policy.yaml
+```
+
+A policy looks like this:
+
+```yaml
+version: 1
+default: deny                      # tools not listed are blocked
+rules:
+  block_egress_after_sensitive: true   # read private data -> can't send it out this session
+  resources_are_sensitive: true
+  max_calls_per_minute: 60
+  deny_args_everywhere: ['(^|/)\.env($|\.)', '(^|/)\.ssh(/|$)']
+tools:
+  read_text_file: {tags: [sensitive]}
+  send_email:     {tags: [egress], max_calls: 20, deny_args: {to: ['@competitor\.com$']}}
+  pay:            {limits: {amount: {max: 50, total: 200}}}
+  delete_repo:    deny
+```
+
+What it does:
+
+- **Allow / deny per tool.** Denied tools are also hidden from the agent's tool list.
+- **Hard caps** per call and per session on numeric arguments. A limited argument that is missing or not a clean number is refused.
+- **Blocked arguments** (`.env`, SSH keys, any pattern you add), checked in every string, nested values and keys included.
+- **Egress after sensitive reads.** Once a `sensitive` tool or a resource returns data, `egress` tools are blocked for the rest of the session.
+- **Signed audit log.** Every decision is appended to the hash-chained, Ed25519-signed log. Arguments are stored only as a SHA-256 hash.
+- **Fail-closed.** A bad policy won't start. Unparseable messages and batches never reach the server. The server receives the call that was checked, re-serialized, never the raw line.
+
+The free guard decides on tool names and arguments on your machine. RiskAval Pro adds what a local proxy can't give you: the agent never holds the real credentials, caps are signed and enforced on a server the agent can't touch, and data is tracked by what it contains, not just by which tool read it.
 
 ## RiskAval Pro
 

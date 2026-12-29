@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "riskaval"
-version = "0.3.1"
+version = "0.4.0"
 description = "Fail-closed risk infrastructure for AI agents. Built by someone who trades."
 readme = "README.md"
 requires-python = ">=3.9"
@@ -29,4 +29,8 @@ py-modules = [
     "permits",
     "audit_chain",
     "ledger",
+    "aval_mcp",
 ]
+
+[project.scripts]
+aval-mcp = "aval_mcp:main"

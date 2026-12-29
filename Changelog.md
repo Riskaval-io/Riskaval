@@ -2,6 +2,18 @@
 
 All notable changes to this project are documented here.
 
+## [0.4.0] - 2026-12-29
+
+### Added
+- `aval_mcp.py` / `aval-mcp`: free guard for any MCP server over stdio.
+  Allow/deny per tool (default deny, denied tools hidden from `tools/list`),
+  per-call and per-session caps on numeric arguments, max calls per tool and
+  per minute, blocked argument patterns, egress blocked after a sensitive
+  read or a resource read, signed hash-chained audit log (arguments hashed
+  only), `init` to draft a policy from the server's tool list, `verify` to
+  check the log. Fail-closed on bad policies, unparseable messages, batches
+  and reused in-flight request IDs.
+
 ## [0.3.0] - 2026-12-22
 
 Phase 1, days 1, 2 and 5 (caps brought forward).
